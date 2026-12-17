@@ -837,7 +837,9 @@ void setup()
     //    <variable CV="0" mask="XXXXXXXV" item="Port Refresh" default="0">
 
     blinkRate = (svtable.data[0] >> 4);  // actual blinkPeriod was matched to an HDL LocoIO
-    blinkDuration = 1000 - 30 * blinkRate; // use 50% of blinkPeriod. See also FlashTime const
+    blinkDuration = 1000 - 60 * blinkRate; // use 50% of blinkPeriod. See also FlashTime const
+    unsigned long startBlinkMillis = 0;      // use the same time for all LED flashes to keep them synchronized
+
 #ifdef DEBUG
     Serial.print(F("Board blink rate: ")); Serial.print(blinkRate); Serial.print( ". blink period: "); Serial.print(blinkDuration * 2); Serial.println(F(" ms"));
 #endif
@@ -1592,37 +1594,62 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
   0d129 = 0b10000001
 **********************************************************************************************************************/
 void updateBlink(uint8_t portIdx) {
-
-  if (bitRead(svtable.svt.pincfg[portIdx].cnfg, 7) && bitRead(svtable.svt.pincfg[portIdx].cnfg, 4))  // only blink for outputs, cnfg 144/145/208
-  {
-    if (bitRead(svtable.svt.pincfg[portIdx].value2, 4) == HIGH) // only blink when output is ON
-    {
-      if (blinkState[portIdx] == 1)
-      {
-        // if output is currently off, wait for the interval to expire before turning it on
-        if (currentBlinkMillis - previousBlinkMillis >= blinkDuration)
-        { // time is up, so change the state to LOW (on)
-          digitalWrite(pinMap[portIdx - 8], LOW);
-          blinkState[portIdx] = 0;
-          previousBlinkMillis = previousBlinkMillis + blinkDuration; // save the time when we changed to on
+    if ((bitRead(svtable.svt.pincfg[portIdx].cnfg, 7) == 1) && (bitRead(svtable.svt.pincfg[portIdx].cnfg, 4) == 1)) {
+        // only blink outputs, cnfg 144/145/208
+        if (bitRead(svtable.svt.pincfg[portIdx].value2, 5)) { // contact 2 is inverse
+            // only blink when output is ON
+            if ((((millis() - startBlinkMillis) % blinkDuration) < blinkDuration) and (blinkState[portIdx] == 1)) {
+                // send command only once
+                digitalWrite(pinMap[portIdx], HIGH);
+                blinkState[portIdx] = 0;
+            } else if (blinkState[portIdx] == 0) {
+                digitalWrite(pinMap[portIdx], LOW);
+                blinkState[portIdx] = 1;
+            }
+        } else {
+            if ((((millis() - startBlinkMillis) % blinkDuration) < blinkDuration) and (blinkState[portIdx] == 0)) {
+                // send command only once
+                digitalWrite(pinMap[portIdx], LOW);
+                blinkState[portIdx] = 1;
+            } else if (blinkState[portIdx] == 1) {
+                digitalWrite(pinMap[portIdx], HIGH);
+                blinkState[portIdx] = 0;
+            }
         }
-      }
-      else if (blinkState[portIdx] == 0)
-      {
-        // if output is currently on, wait for the duration to expire before turning it off
-        if (currentBlinkMillis - previousBlinkMillis >= blinkDuration)
-        { // time is up, so change the state to HIGH (off)
-          digitalWrite(pinMap[portIdx - 8], HIGH);
-          blinkState[portIdx] = 1;
-          previousBlinkMillis = previousBlinkMillis + blinkDuration; // save the time when we changed to off
-        }
-      } else {
-        Serial.print(F("Unexpected blinkState ")); Serial.print(blinkState[portIdx]);
-        Serial.print(F(" for Port ")); Serial.println(portIdx);
-      }
-    } else { // output commanded state if HIGH (off) so turn off pin
-      digitalWrite(pinMap[portIdx - 8], HIGH);
-      blinkState[portIdx] == 0;
     }
-  }
 }
+// void updateBlink(uint8_t portIdx) {
+//
+//   if (bitRead(svtable.svt.pincfg[portIdx].cnfg, 7) && bitRead(svtable.svt.pincfg[portIdx].cnfg, 4))  // only blink for outputs, cnfg 144/145/208
+//   {
+//     if (bitRead(svtable.svt.pincfg[portIdx].value2, 4) == HIGH) // only blink when output is ON
+//     {
+//       if (blinkState[portIdx] == 1)
+//       {
+//         // if output is currently off, wait for the interval to expire before turning it on
+//         if (currentBlinkMillis - previousBlinkMillis >= blinkDuration)
+//         { // time is up, so change the state to LOW (on)
+//           digitalWrite(pinMap[portIdx - 8], LOW);
+//           blinkState[portIdx] = 0;
+//           previousBlinkMillis = previousBlinkMillis + blinkDuration; // save the time when we changed to on
+//         }
+//       }
+//       else if (blinkState[portIdx] == 0)
+//       {
+//         // if output is currently on, wait for the duration to expire before turning it off
+//         if (currentBlinkMillis - previousBlinkMillis >= blinkDuration)
+//         { // time is up, so change the state to HIGH (off)
+//           digitalWrite(pinMap[portIdx - 8], HIGH);
+//           blinkState[portIdx] = 1;
+//           previousBlinkMillis = previousBlinkMillis + blinkDuration; // save the time when we changed to off
+//         }
+//       } else {
+//         Serial.print(F("Unexpected blinkState ")); Serial.print(blinkState[portIdx]);
+//         Serial.print(F(" for Port ")); Serial.println(portIdx);
+//       }
+//     } else { // output commanded state if HIGH (off) so turn off pin
+//       digitalWrite(pinMap[portIdx - 8], HIGH);
+//       blinkState[portIdx] == 0;
+//     }
+//   }
+// }
