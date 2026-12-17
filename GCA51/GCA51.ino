@@ -121,11 +121,11 @@ uint8_t uiFirstReaderIdx = 0;
 // To connect two RFID-RC522 sensors to the GCA185/GCA51, you need the Arduino pin numbers 2, 10, 11, 12 and 13, so you cannot use these pins for another purpose.
 // The LocoNet pins, needed for the communication, are the Arduino Nano pin numbers 7 and 8
 
-byte     pinMap[8] = {14, 15, 16, 17, 18, 19, 2, 3}; // The analog inputs are used as digital I/O and that is why the names of these ports are changed.
+byte pinMap[8] = {14, 15, 16, 17, 18, 19, 2, 3}; // The analog inputs are used as digital I/O and that is why the names of these ports are changed.
 // So, A0 == D14,  A1 == D15,  A2 == D16, ....A7 == D21. 2 and 3 are D2 and D3. These two I/O use INT0 and INT1
 uint16_t softwareAddress[16]; // composite software address of all the hardware ports (3-8 not used on GCA51, set to 255)
-volatile byte IO_status[8] = {0, 0, 0, 0, 0, 0, 0, 0}; // remember the last I/O status. '1' means port is Active. '0' means port is Inactive
-volatile byte output_state[8] = {0, 0, 0, 0, 0, 0, 0, 0}; // remember current state of outputs, used in blinking function
+volatile byte IO_status[8] = {0, 0, 0, 0, 0, 0, 0, 0}; // holds the last I/O status. '1' means port is Active. '0' means port is Inactive
+byte output_state[8] = {0, 0, 0, 0, 0, 0, 0, 0}; // holds current state of outputs, used in blinking function
 
 // 3 bytes defining a pin behavior and software address of the hardware ports ( http://wiki.rocrail.net/doku.php?id=loconet-io-en )
 struct PIN_CFG
@@ -189,10 +189,8 @@ const uint8_t configCodes[16] = {15,23,27,31,91,39,47,55,128,129,136,140,144,145
 unsigned long inpTimer[16];            // block delay per cnfg port
 uint8_t blinkRate = 0;                 // default board setting for blinking rate of output ports
 uint16_t blinkDuration = 1000;
-//unsigned long currentBlinkMillis = 0;  // use the same time for all LED flashes to keep them synchronized
-//unsigned long previousBlinkMillis = 0; // last time LED changed state
 unsigned long startBlinkMillis = 0;      // use the same time for all LED flashes to keep them synchronized
-uint8_t blinkState[16];
+byte blinkState[8];
 
 // other board config options
 boolean alternateMode = false;
@@ -842,10 +840,10 @@ void setup()
     blinkRate = (svtable.data[0] >> 4);  // actual blinkPeriod was matched to an HDL LocoIO
     blinkDuration = 1000 - 60 * blinkRate; // use 50% of blinkPeriod. See also FlashTime const
     startBlinkMillis = millis();
-
 #ifdef DEBUG
     Serial.print(F("Board blink rate: ")); Serial.print(blinkRate); Serial.print( ". blink period: "); Serial.print(blinkDuration * 2); Serial.println(F(" ms"));
 #endif
+
     alternateMode = svtable.data[0] & 0x2;
     portRefresh = svtable.data[0] & 0x1;
 
@@ -863,10 +861,10 @@ void setup()
       {
         pinMode(pinMap[n - 8], OUTPUT);
         if (bitRead(svtable.svt.pincfg[n].cnfg, 0)) {                                     // if cnfg bit 0 == 1 the output is HIGH at startup
-          output_state[n-8] = 1;                                                          // store for updateBlink
+          output_state[n - 8] = 1;                                                          // store for updateBlink
           digitalWrite(pinMap[n - 8], HIGH);
         } else {                                                                          // else the output is LOW at startup
-          output_state[n-8] = 0;                                                          // store for updateBlink
+          output_state[n - 8] = 0;                                                          // store for updateBlink
           digitalWrite(pinMap[n - 8], LOW);
         }
       } else {                                                                            // if cnfg bit 7 is 0, pin is an Input
@@ -1549,7 +1547,7 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
 }
 
 /*********************************************************************************************************************
-  GCA51 v150 variant, simpler... Also note: [n-8]
+  GCA51 v150 variant, simpler... Also note: [n - 8]
 **********************************************************************************************************************/
 //void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
 //{
@@ -1570,8 +1568,8 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
 //        }
 //  }
 //
-//    if (Direction) digitalWrite(pinMap[n-8], HIGH);        // array softwareAddress[16] and pinMap[8] are working together. softwareAddress[16] contains the software addresses of all 16 ports
-//    else           digitalWrite(pinMap[n-8], LOW);         // pinMap[16] has all the 16 hardware pin numbers
+//    if (Direction) digitalWrite(pinMap[n - 8], HIGH);        // array softwareAddress[16] and pinMap[8] are working together. softwareAddress[16] contains the software addresses of all 16 ports
+//    else           digitalWrite(pinMap[n - 8], LOW);         // pinMap[16] has all the 16 hardware pin numbers
 //}
 
 /*********************************************************************************************************************
@@ -1594,27 +1592,27 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
 void updateBlink(uint8_t portIdx) {
     if ((bitRead(svtable.svt.pincfg[portIdx].cnfg, 7) == 1) && (bitRead(svtable.svt.pincfg[portIdx].cnfg, 4) == 1) && (output_state[portIdx - 8] == 1)) {
         // only blink flashing outputs, cnfg 144/145/208, and only if their State is LOW (On)
-        if (bitRead(svtable.svt.pincfg[portIdx].value2, 5)) { // contact 2 is inversed
+        if (bitRead(svtable.svt.pincfg[portIdx].value2, 5)) { // contact2, state is inverse of contact1
             if (((millis() - startBlinkMillis) % (2 * blinkDuration)) < blinkDuration) {
                 // write pin only once
-                if (blinkState[portIdx] != 0) {
+                if (blinkState[portIdx - 8] != 0) {
                     digitalWrite(pinMap[portIdx - 8], HIGH);
-                    blinkState[portIdx] = 0;
+                    blinkState[portIdx - 8] = 0;
                 }
-            } else if (blinkState[portIdx] != 1) {
+            } else if (blinkState[portIdx - 8] != 1) {
                 digitalWrite(pinMap[portIdx - 8], LOW);
-                blinkState[portIdx] = 1;
+                blinkState[portIdx - 8] = 1;
             }
         } else {
             if (((millis() - startBlinkMillis) % (2 * blinkDuration)) < blinkDuration) {
                 // write pin only once
-                if (blinkState[portIdx] != 1) {
+                if (blinkState[portIdx - 8] != 1) {
                     digitalWrite(pinMap[portIdx - 8], LOW);
-                    blinkState[portIdx] = 1;
+                    blinkState[portIdx - 8] = 1;
                 }
-            } else if (blinkState[portIdx] != 0) {
+            } else if (blinkState[portIdx - 8] != 0) {
                 digitalWrite(pinMap[portIdx - 8], HIGH);
-                blinkState[portIdx] = 0;
+                blinkState[portIdx - 8] = 0;
             }
         }
     }
