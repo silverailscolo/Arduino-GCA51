@@ -862,23 +862,23 @@ void setup()
       // except to set addresses of ports 0 and 1 (RFID sensor ports).
       // The actual hardware Nano pin numbers are declared in the global variable pinMap[]
     {
-      if (bitRead(svtable.svt.pincfg[n].cnfg, 7))                                         // if cnfg bit 7 == 1, pin is an Output
+      if (bitRead(svtable.svt.pincfg[n].cnfg, 7))        // if cnfg bit 7 == 1, pin is an Output
       {
         pinMode(pinMap[n - 8], OUTPUT);
-        if (bitRead(svtable.svt.pincfg[n].cnfg, 0)) {                                     // if cnfg bit 0 == 1 the output is HIGH at startup
-          output_state[n - 8] = 1;                                                        // store for updateBlink
+        if (bitRead(svtable.svt.pincfg[n].cnfg, 0)) {    // if cnfg bit 0 == 1 the output is HIGH at startup
+          output_state[n - 8] = 1;                       // store for updateBlink
           digitalWrite(pinMap[n - 8], HIGH);
-        } else {                                                                          // else the output is LOW at startup
-          output_state[n - 8] = 0;                                                        // store for updateBlink
+        } else {                                         // else the output is LOW at startup
+          output_state[n - 8] = 0;                       // store for updateBlink
           digitalWrite(pinMap[n - 8], LOW);
         }
-      } else {                                                                            // if cnfg bit 7 is 0, pin is an Input
+      } else {                                           // if cnfg bit 7 is 0, pin is an Input
         pinMode(pinMap[n - 8], INPUT_PULLUP);
-        bitWrite(svtable.svt.pincfg[n].value2, 4, 1);  // block detector, no pulse contact
+        bitWrite(svtable.svt.pincfg[n].value2, 4, 1);    // block detector, no pulse contact
       }
       inpTimer[n] = 0; // timer initialization
 
-      InitialiseInterrupt();                           // (only) inputs will get an interrupt
+      InitialiseInterrupt();                             // (only) inputs will get an interrupt
     }
   }
   Serial.print(F("Module lo/hi address: ")); Serial.print(svtable.svt.addr_low); Serial.print(F("/")); Serial.println(svtable.svt.addr_high);
@@ -1629,6 +1629,7 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
 void updateBlink(uint8_t portIdx) {
     if ((bitRead(svtable.svt.pincfg[portIdx].cnfg, 7) == 1) && (bitRead(svtable.svt.pincfg[portIdx].cnfg, 4) == 1) && (output_state[portIdx - 8] == 1)) {
         // only blink flashing outputs, cnfg 144/145/208, and only if their State is LOW (On)
+        // TODO use bitRead(svtable.svt.pincfg[s_port].cnfg, 4) instead of blinkSate[] ? bitWrite too?
         if (bitRead(svtable.svt.pincfg[portIdx].value2, 5)) { // contact2, state is inverse of contact1
             if (((millis() - startBlinkMillis) % (2 * blinkDuration)) < blinkDuration) {
                 // write pin only once
