@@ -9,6 +9,7 @@ Earlier version were successfully used in RocRail and JMRI.
 
 Version 1.54 includes:
 - fix for output pin lookup
+- do not assume unique address per port (turnout)
 - minor fix to the codes array in setup
 
 Version 1.53 includes:

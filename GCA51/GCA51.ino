@@ -1534,7 +1534,7 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
 #ifdef DEBUG
   Serial.print(F("Switch Request: "));
   Serial.print(Address, DEC);
-  Serial.print(': ');
+  Serial.print(": ");
   Serial.print(Direction ? "Closed" : "Thrown");
   Serial.print(F(" - "));
   Serial.println(Output ? "On" : "Off");
@@ -1557,7 +1557,7 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
         delay(PulseTime);  // pulse delay is board configured: The length of the pulse is then between 1 and 2 * blink pulse length
         digitalWrite(pinMap[n - 8], LOW);
         output_state[n - 8] = 1;
-        break;
+        // TODO check for Direction/Contact2
       }
       // If Continuous and Hardware reset and Direction
       else if ((bitRead(svtable.svt.pincfg[n].cnfg, 3) == 0) && (bitRead(svtable.svt.pincfg[n].cnfg, 2) == 1 && bitRead(svtable.svt.pincfg[n].value2, 5) == Direction))
@@ -1572,7 +1572,7 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
           digitalWrite(pinMap[n - 8], LOW);
           output_state[n - 8] = 1;
         }
-        break;
+        // TODO check for Direction/Contact2
       }
       // If continue and software reset, one Direction ON turns on and other Direction ON turns off
       // OFF messages are not listened for
@@ -1585,7 +1585,7 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
           digitalWrite(pinMap[n - 8], LOW);
           output_state[n - 8] = 1;
         }
-        break;
+        // TODO check for Direction/Contact2
       }
     }
   }
