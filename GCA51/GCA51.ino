@@ -1547,36 +1547,44 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
     {
 #ifdef DEBUG
       Serial.print(F("Output assigned to port "));
-      Serial.print(n + 1); Serial.print(F(" and pin ")); Serial.println(pinMap[n - 8]);
+      Serial.print(n + 1); Serial.print(F(" = pin ")); Serial.println(pinMap[n - 8]);
 #endif
       // If pulse (hardware reset) and Direction, only listen for ON message
       if ((bitRead(svtable.svt.pincfg[n].cnfg, 3) == 1) && (bitRead(svtable.svt.pincfg[n].value2, 5) == Direction && Output))
       {
         digitalWrite(pinMap[n - 8], HIGH);
+        output_state[n - 8] = 0;
         delay(PulseTime);  // pulse delay is board configured: The length of the pulse is then between 1 and 2 * blink pulse length
         digitalWrite(pinMap[n - 8], LOW);
+        output_state[n - 8] = 1;
         break;
       }
-      // If continue and hardware reset and Direction
+      // If Continuous and Hardware reset and Direction
       else if ((bitRead(svtable.svt.pincfg[n].cnfg, 3) == 0) && (bitRead(svtable.svt.pincfg[n].cnfg, 2) == 1 && bitRead(svtable.svt.pincfg[n].value2, 5) == Direction))
       {
 #ifdef DEBUG
         Serial.println(F("Hardware reset output reset")); // pulse duration?
 #endif
-        if (Output)
+        if (Output) {
           digitalWrite(pinMap[n - 8], HIGH); // turn off
-        else
+          output_state[n - 8] = 0;
+        } else {
           digitalWrite(pinMap[n - 8], LOW);
+          output_state[n - 8] = 1;
+        }
         break;
       }
       // If continue and software reset, one Direction ON turns on and other Direction ON turns off
       // OFF messages are not listened for
       else if (bitRead(svtable.svt.pincfg[n].cnfg, 3) == 0 && bitRead(svtable.svt.pincfg[n].cnfg, 2) == 0 && Output)
       {
-        if (!Direction)
+        if (!Direction) {
           digitalWrite(pinMap[n - 8], HIGH);
-        else
+          output_state[n - 8] = 0;
+        } else {
           digitalWrite(pinMap[n - 8], LOW);
+          output_state[n - 8] = 1;
+        }
         break;
       }
     }
@@ -1629,7 +1637,7 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
 void updateBlink(uint8_t portIdx) {
     if ((bitRead(svtable.svt.pincfg[portIdx].cnfg, 7) == 1) && (bitRead(svtable.svt.pincfg[portIdx].cnfg, 4) == 1) && (output_state[portIdx - 8] == 1)) {
         // only blink flashing outputs, cnfg 144/145/208, and only if their State is LOW (On)
-        // TODO use bitRead(svtable.svt.pincfg[s_port].cnfg, 4) instead of blinkSate[] ? bitWrite too?
+        // TODO use bitRead(svtable.svt.pincfg[s_port].cnfg, 4) instead of blinkState[] ? bitWrite too?
         if (bitRead(svtable.svt.pincfg[portIdx].value2, 5)) { // contact2, state is inverse of contact1
             if (((millis() - startBlinkMillis) % (2 * blinkDuration)) < blinkDuration) {
                 // write pin only once
