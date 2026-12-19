@@ -860,7 +860,7 @@ void setup()
 #endif
     for (n = 8; n < 16; n++) // The first 8 I/O ports were already set up and not available to users,
       // except to set addresses of ports 0 and 1 (RFID sensor ports).
-      // The actual hardware Nano pin numbers are declared in the global variable pinMap[]
+      // The actual hardware Nano pin numbers are declared in the global variable pinMap[n - 8]
     {
       if (bitRead(svtable.svt.pincfg[n].cnfg, 7))        // if cnfg bit 7 == 1, pin is an Output
       {
@@ -1534,7 +1534,7 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
 #ifdef DEBUG
   Serial.print(F("Switch Request: "));
   Serial.print(Address, DEC);
-  Serial.print(':');
+  Serial.print(': ');
   Serial.print(Direction ? "Closed" : "Thrown");
   Serial.print(F(" - "));
   Serial.println(Output ? "On" : "Off");
@@ -1547,14 +1547,14 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
     {
 #ifdef DEBUG
       Serial.print(F("Output assigned to port "));
-      Serial.print(n + 1); Serial.print(F(" and pin ")); Serial.println(pinMap[n]);
+      Serial.print(n + 1); Serial.print(F(" and pin ")); Serial.println(pinMap[n - 8]);
 #endif
       // If pulse (hardware reset) and Direction, only listen for ON message
       if ((bitRead(svtable.svt.pincfg[n].cnfg, 3) == 1) && (bitRead(svtable.svt.pincfg[n].value2, 5) == Direction && Output))
       {
-        digitalWrite(pinMap[n], HIGH);
+        digitalWrite(pinMap[n - 8], HIGH);
         delay(PulseTime);  // pulse delay is board configured: The length of the pulse is then between 1 and 2 * blink pulse length
-        digitalWrite(pinMap[n], LOW);
+        digitalWrite(pinMap[n - 8], LOW);
         break;
       }
       // If continue and hardware reset and Direction
@@ -1564,9 +1564,9 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
         Serial.println(F("Hardware reset output reset")); // pulse duration?
 #endif
         if (Output)
-          digitalWrite(pinMap[n], HIGH); // turn off
+          digitalWrite(pinMap[n - 8], HIGH); // turn off
         else
-          digitalWrite(pinMap[n], LOW);
+          digitalWrite(pinMap[n - 8], LOW);
         break;
       }
       // If continue and software reset, one Direction ON turns on and other Direction ON turns off
@@ -1574,9 +1574,9 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
       else if (bitRead(svtable.svt.pincfg[n].cnfg, 3) == 0 && bitRead(svtable.svt.pincfg[n].cnfg, 2) == 0 && Output)
       {
         if (!Direction)
-          digitalWrite(pinMap[n], HIGH);
+          digitalWrite(pinMap[n - 8], HIGH);
         else
-          digitalWrite(pinMap[n], LOW);
+          digitalWrite(pinMap[n - 8], LOW);
         break;
       }
     }
@@ -1606,7 +1606,7 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
 //  }
 //
 //    if (Direction) digitalWrite(pinMap[n - 8], HIGH);        // array softwareAddress[16] and pinMap[8] are working together. softwareAddress[16] contains the software addresses of all 16 ports
-//    else           digitalWrite(pinMap[n - 8], LOW);         // pinMap[16] has all the 16 hardware pin numbers
+//    else           digitalWrite(pinMap[n - 8], LOW);         // pinMap[8] has all the 16 hardware pin numbers
 //}
 
 /*********************************************************************************************************************
