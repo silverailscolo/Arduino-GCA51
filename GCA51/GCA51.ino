@@ -179,7 +179,7 @@ const uint8_t configCodes[20] = {0,15,23,27,31,39,47,55,91,95,103,104,128,129,13
 //  {104, "bth"},         // [11] button - active high
 // outputs (bit 7 == 1)
 //  {128, "off"},         // [a] for 1: .value2 bits 4-7 (JMRI HDL LocoIO Value2A) = 1
-//  {129, "on"},          // [b] for 2: .value2 bits 4-7 = 3
+//  {129, "on"},          // [b] for 2: .value2 bits 4-7 = 3 (bit 5 == 1)
 //  {136, "pls"},         // [c] pulse soft reset
 //  {140, "plh"},         // [d] pulse hard reset
 //  {144, "ofx"},         // [e] off, flashing
@@ -302,8 +302,8 @@ void CalculateAddress()
         Serial.print(svtable.svt.pincfg[n].cnfg);
         // Serial.print(F(" "));
         // Serial.print(getConfig(svtable.svt.pincfg[n].cnfg)); // adds pin config description - TODO fix
-        // add no. 1/2 output pair = .value2 bits 4-7
-        int logic = svtable.svt.pincfg[n].value2 & 0xF0;
+        // add no. contact1/2 output pair = .value2 bits 4-7
+        int logic = svtable.svt.pincfg[n].value2 & 0xF0;  // check bits 4-7
         if (logic == 3)
         {
           Serial.print(F(" 2 "));
@@ -566,6 +566,12 @@ void portFunction()
       // update global vars
       svtable.svt.pincfg[s_port].cnfg = s_port_func;
       svtable.data[3 * (s_port + 1)] = s_port_func;
+      if (s_port_func == 192 || s_port_func == 208) { // set odd/even bit for occ output
+        uint16_t newValue2 = svtable.svt.pincfg[s_port].value2 & 0x0F; // odd address upper byte
+        if (svtable.svt.pincfg[s_port].value1 % 2 == 0) newValue2 = (svtable.svt.pincfg[s_port].value2 & 0x0F) | 0x20; // checks lower address byte only
+        svtable.data[3 * (s_port + 2)] = newValue2;
+        EEPROM.write(3 * (s_port + 1) + 2, newValue2);
+      }
       // set in EEPROM for persistence
       EEPROM.write(3 * (s_port + 1), s_port_func);
       Serial.print(F("New function set for "));
@@ -581,6 +587,73 @@ void portFunction()
   Serial.print(s_port);
   Serial.print(F(" function (code): "));
   Serial.println(svtable.svt.pincfg[s_port].cnfg);
+}
+
+void portContact() // Set value2 bits 4-5, keep bits 0-3
+// Outputs:
+// pulse: 0 = contact2, 32 (0x20) = contact1
+// continuous = Fixed: 16 = contact1, 48 (0x30) = contact2
+// occupancy: 0 = odd, 32 (0x20) = even sensor address > set in portAddress()
+{
+  uint8_t s_port;
+  uint16_t s_port_ct;
+  char *arg;
+
+  // Serial.println(F("Run portContact()"));
+  arg = SCmd.next();
+  if (arg != NULL)
+  {
+    s_port = atoi(arg);  // convert char string to int
+    if (s_port < 2)
+    {
+      Serial.print(F("Port "));
+      Serial.print(s_port);
+      Serial.println(F(" value2 is fixed (RFID) and can't be set"));
+      return;
+    }
+    if (s_port < 8)
+    {
+      Serial.print(F("Port "));
+      Serial.print(s_port);
+      Serial.println(F(" value2: N/A"));
+      return;
+    }
+  }
+  else {
+    Serial.println(F("Enter a port number (8-15)"));
+    return;
+  }
+
+  arg = SCmd.next();
+  if (arg != NULL)
+  {
+    s_port_ct = atol(arg);  // convert char string to int
+    // validate
+    if (s_port_ct == 1 || s_port_ct == 2) {
+      uint16_t newValue2 = svtable.svt.pincfg[s_port].value2 & 0x0F; // address upper byte + contact2
+      if ((svtable.svt.pincfg[s_port].cnfg == 136 || svtable.svt.pincfg[s_port].cnfg == 140) && s_port_ct == 1) newValue2 = (svtable.svt.pincfg[s_port].value2 & 0x0F) | 0x20;
+      else if (svtable.svt.pincfg[s_port].cnfg & 0x80 == 0x80) { // al other output codes
+        if (s_port_ct == 1) newValue2 = svtable.svt.pincfg[s_port].value2 | 0x10;
+        else newValue2 = svtable.svt.pincfg[s_port].value2 | 0x30;
+      }
+      svtable.svt.pincfg[s_port].value2 = newValue2;
+      svtable.data[3 * (s_port + 1) + 2] = newValue2;
+      // set in EEPROM for persistence
+      EEPROM.write(3 * (s_port + 1) + 2, newValue2);
+      Serial.print(F("New value set for contact"));
+      Serial.print(s_port_ct);
+    }
+    else {
+      Serial.print(F("Invalid portContact value: "));
+      Serial.println(s_port_ct);
+      return;
+    }
+  }
+  // print full value2
+  Serial.print(F(" Port "));
+  Serial.print(s_port);
+  Serial.print(F(" value2: "));
+  Serial.println(svtable.svt.pincfg[s_port].value2);
 }
 
 void portReset()
@@ -722,6 +795,7 @@ void serialHelp()
   Serial.println(F("P 2 100+Enter: Set software address of port 2 to 100"));
   Serial.println(F("F 2+Enter: Display function of port 2 (code)"));
   Serial.println(F("F 2 128+Enter: Set function of port 2 to 128 =output Off (checks for valid codes: from 15 up to 208)"));
+  Serial.println(F("C 8+Enter: Display value2 of port 8. Add new value to set contact1/2"));
   Serial.println(F("OFF 2+Enter: Turn port 2 Off"));
   Serial.println(F("ON+Enter: Turn onboard LED On"));
   Serial.println(F("Z 2+Enter: Factory Reset port 2 (address and function)"));
@@ -734,7 +808,7 @@ void serialHelp()
 // variant uses a different signature adjust accordingly.
 void unrecognized(char *command)
 {
-  Serial.print(F("What? Unrecognized command: "));
+  Serial.print(F("Unrecognized command: "));
   if (command && command[0]) Serial.println(command);
   else Serial.println();
   Serial.println(F(">> Enter H for Command Help"));
@@ -746,8 +820,8 @@ void setPortAddress(uint8_t s_port, uint16_t s_port_addr, bool isInput)
   // split port address
   uint16_t newValue1 = (s_port_addr - 1) & 0x7F;
   uint16_t newValue2 = (s_port_addr & 780) >> 7;  // 4 high bits
-  if (isInput) newValue2 = newValue2 | 0x10;  // sensor bit 4 (input)
-  if (s_port_addr % 2 == 0) newValue2 = newValue2 | 0x20;  // even bit 5
+  if (isInput) newValue2 = newValue2 | 0x10;  // sensor bit 4 (input Active Low)
+  if (((s_port_addr % 2 == 0) && (isInput || svtable.svt.pincfg[s_port].cnfg == 192 || svtable.svt.pincfg[s_port].cnfg == 208))) newValue2 = newValue2 | 0x20;  // even bit 5 for occ detector
 
   svtable.svt.pincfg[s_port].value1 = newValue1; // low byte
   svtable.svt.pincfg[s_port].value2 = newValue2; // high byte, only change bits 0-3
@@ -866,10 +940,11 @@ void setup()
       {
         pinMode(pinMap[n - 8], OUTPUT);
         if (bitRead(svtable.svt.pincfg[n].cnfg, 0)) {    // if cnfg bit 0 == 1 the output is HIGH at startup
-          output_state[n - 8] = 1;                       // store for updateBlink
+          if (bitRead(svtable.svt.pincfg[n].cnfg, 4) == 1) {
+            output_state[n - 8] = 1;                     // set activates for updateBlink
+          }
           digitalWrite(pinMap[n - 8], HIGH);
         } else {                                         // else the output is LOW at startup
-          output_state[n - 8] = 0;                       // store for updateBlink
           digitalWrite(pinMap[n - 8], LOW);
         }
       } else {                                           // if cnfg bit 7 is 0, pin is an Input
@@ -891,6 +966,7 @@ void setup()
   SCmd.addCommand("MB",moduleBlinkRate); // No arg. Reads/One num args. sets module blink rate and echos new setting
   SCmd.addCommand("P",portAddress);      // One num arg. Reads/Two num args. sets port address and echos new setting
   SCmd.addCommand("F",portFunction);     // One num arg. Reads/Two num args. sets port function and echos new setting
+  SCmd.addCommand("C",portContact);      // One num arg. Reads/Two num args. sets port contact 1/2 and echos new setting
   SCmd.addCommand("Z",portReset);        // One num arg. Resets port address + function to defaults and echos new setting
   SCmd.addCommand("H",serialHelp);       // Display Serial Commands Help
   SCmd.setDefaultHandler(unrecognized);  // Handler for unmatched command (says "What?")
@@ -1357,7 +1433,7 @@ void setMessageHeader(uint8_t rfIndex, uint8_t pIndex)
   Outputs:
   (bitRead(svtable.svt.pincfg[n].cnfg, 7)
   if bit 0 of .cnfg == 1 then output is high at startup (meaning Off on GCA51 with fixed Active Low)
-  svt.pincfg[n].value2 bits 4-7 == 1: 1 ==3: 2 (for 2 alternating lights on same software address)
+  svt.pincfg[n].value2 bits 4-7 == 1: 1 == 3: 2 (for 2 alternating lights on same software address)
   - 128 Fixed 1 - Off             .value2 bits 4-7 = 1
   - 129 Fixed 1 - On              .value2 bits 4-7 = 1
   - 144 Fixed 1 - Off - Blink     .value2 bits 4-7 = 1
@@ -1535,9 +1611,9 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
   Serial.print(F("Switch Request: "));
   Serial.print(Address, DEC);
   Serial.print(": ");
-  Serial.print(Direction ? "Closed" : "Thrown");
+  Serial.print(Direction ? "DIR Closed" : "DIR Thrown");
   Serial.print(F(" - "));
-  Serial.println(Output ? "On" : "Off");
+  Serial.println(Output ? "OUTP On" : "OUTP Off");
 #endif
 
   // Check if Address is assigned on this board, configured as output and same Direction
@@ -1549,14 +1625,12 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
       Serial.print(F("Output assigned to port "));
       Serial.print(n + 1); Serial.print(F(" = pin ")); Serial.println(pinMap[n - 8]);
 #endif
-      // If pulse (hardware reset) and Direction, only listen for ON message
+      // If Pulse (hardware reset) and Direction, only listen for ON message
       if ((bitRead(svtable.svt.pincfg[n].cnfg, 3) == 1) && (bitRead(svtable.svt.pincfg[n].value2, 5) == Direction && Output))
       {
         digitalWrite(pinMap[n - 8], HIGH);
-        output_state[n - 8] = 0;
         delay(PulseTime);  // pulse delay is board configured: The length of the pulse is then between 1 and 2 * blink pulse length
         digitalWrite(pinMap[n - 8], LOW);
-        output_state[n - 8] = 1;
         // TODO check for Direction/Contact2
       }
       // If Continuous and Hardware reset and Direction
@@ -1568,22 +1642,26 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
         if (Output) {
           digitalWrite(pinMap[n - 8], HIGH); // turn off
           output_state[n - 8] = 0;
+          Serial.println("A OP OFF");
         } else {
           digitalWrite(pinMap[n - 8], LOW);
           output_state[n - 8] = 1;
+          Serial.println("A NOP ON");
         }
         // TODO check for Direction/Contact2
       }
-      // If continue and software reset, one Direction ON turns on and other Direction ON turns off
+      // If Continuous and Software reset, one Direction ON turns on and other Direction ON turns off
       // OFF messages are not listened for
       else if (bitRead(svtable.svt.pincfg[n].cnfg, 3) == 0 && bitRead(svtable.svt.pincfg[n].cnfg, 2) == 0 && Output)
       {
         if (!Direction) {
           digitalWrite(pinMap[n - 8], HIGH);
           output_state[n - 8] = 0;
+          Serial.println("B NDIR OFF");
         } else {
           digitalWrite(pinMap[n - 8], LOW);
           output_state[n - 8] = 1;
+          Serial.println("B DIR ON");
         }
         // TODO check for Direction/Contact2
       }
@@ -1629,6 +1707,8 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
   Blink config bit 4:
   0d144 = 0b10010000
   0d145 = 0b10010001
+  0d176 = 0b10110000
+  0d177 = 0b10110001
   0d208 = 0b11010000
   No blink:
   0d128 = 0b10000000
@@ -1636,7 +1716,7 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
 **********************************************************************************************************************/
 void updateBlink(uint8_t portIdx) {
     if ((bitRead(svtable.svt.pincfg[portIdx].cnfg, 7) == 1) && (bitRead(svtable.svt.pincfg[portIdx].cnfg, 4) == 1) && (output_state[portIdx - 8] == 1)) {
-        // only blink flashing outputs, cnfg 144/145/208, and only if their State is LOW (On)
+        // only blink flashing outputs, cnfg 144/145/208, and only if their current output_state is On
         // TODO use bitRead(svtable.svt.pincfg[s_port].cnfg, 4) instead of blinkState[] ? bitWrite too?
         if (bitRead(svtable.svt.pincfg[portIdx].value2, 5)) { // contact2, state is inverse of contact1
             if (((millis() - startBlinkMillis) % (2 * blinkDuration)) < blinkDuration) {
