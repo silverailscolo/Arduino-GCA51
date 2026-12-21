@@ -304,13 +304,16 @@ void CalculateAddress()
         // Serial.print(getConfig(svtable.svt.pincfg[n].cnfg)); // adds pin config description - TODO fix
         // add no. contact1/2 output pair = .value2 bits 4-7
         int logic = svtable.svt.pincfg[n].value2 & 0xF0;  // check bits 4-7
-        if (logic == 3)
+        if (logic == 48)
         {
-          Serial.print(F(" 2 "));
+          Serial.print(F(" ct2 "));
         }
-        else if (logic == 1)
+        else if (logic == 16)
         {
-          Serial.print(F(" 1 "));
+          Serial.print(F(" ct1 "));
+        } else {
+          Serial.print(F(" val2A: "));
+          Serial.print(logic);
         }
         Serial.println(F(")"));
       }
