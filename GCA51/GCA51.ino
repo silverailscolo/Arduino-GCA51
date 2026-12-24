@@ -1730,33 +1730,32 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
       // Pulse and Hardware reset (cnfg 140) and Direction, only listen for ON message
       if ((svtable.svt.pincfg[n].cnfg == 140) && (bitRead(svtable.svt.pincfg[n].value2, 5) == Direction) && Output)
       {
+        if (bitRead(svtable.svt.pincfg[n].value2, 5)) digitalWrite(pinMap[n - 8], HIGH); // ct2
+        else digitalWrite(pinMap[n - 8], LOW); // ct1 - swapped
+        delay(blinkDuration);  // pulse delay is board configured: The length of the pulse is between 1 and 2 * blink pulse length
         if (bitRead(svtable.svt.pincfg[n].value2, 5)) digitalWrite(pinMap[n - 8], LOW); // ct2
         else digitalWrite(pinMap[n - 8], HIGH); // ct1
-        delay(blinkDuration);  // pulse delay is board configured: The length of the pulse is between 1 and 2 * blink pulse length
-        if (bitRead(svtable.svt.pincfg[n].value2, 5)) digitalWrite(pinMap[n - 8], HIGH); // ct2
-        else digitalWrite(pinMap[n - 8], LOW); // ct1
       }
 
-      // Continuous reset and Direction (contact)
-      else if (fixed.has(svtable.svt.pincfg[n].cnfg) &&
-                bitRead(svtable.svt.pincfg[n].value2, 5) == Direction)
+      // Continuous reset and Direction (contact) cfg=128
+      else if (fixed.has(svtable.svt.pincfg[n].cnfg) && Output)
       {
-#ifdef DEBUG
-        Serial.println(F("Hardware reset output reset"));
-#endif
-        if (Output) {
+        #ifdef DEBUG
+        Serial.print(F("Hardware reset output")); Serial.print(Direction); Serial.println(Output);
+        #endif
+        if (bitRead(svtable.svt.pincfg[n].value2, 5) == Direction) {
           if (bitRead(svtable.svt.pincfg[n].cnfg, 4) == 1) { // blinking output
             output_state[n - 8] = 0;
           } else {
-            digitalWrite(pinMap[n - 8], HIGH); // turn off
-            Serial.println("A OP ON");
+            digitalWrite(pinMap[n - 8], LOW); // turn off
+            Serial.println("A C OFF");
           }
         } else {
           if (bitRead(svtable.svt.pincfg[n].cnfg, 4) == 1) { // blinking output
             output_state[n - 8] = 1;
           } else {
-            digitalWrite(pinMap[n - 8], LOW);
-            Serial.println("A NOP OFF");
+            digitalWrite(pinMap[n - 8], HIGH);
+            Serial.println("A T ON");
           }
         }
       }
@@ -1769,20 +1768,20 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
           if (bitRead(svtable.svt.pincfg[n].cnfg, 4) == 1) { // blinking output
             output_state[n - 8] = 0;
           } else {
-            digitalWrite(pinMap[n - 8], LOW);
+            digitalWrite(pinMap[n - 8], HIGH);
             Serial.println(F("B NDIR OFF"));
           }
         } else {
           if (bitRead(svtable.svt.pincfg[n].cnfg, 4) == 1) { // blinking output
             output_state[n - 8] = 1;
           } else {
-            digitalWrite(pinMap[n - 8], HIGH);
+            digitalWrite(pinMap[n - 8], LOW);
             Serial.println(F("B DIR ON"));
           }
         }
       } else {
         // occupancy block detection, see fixed?
-        Serial.print(F("Unsupported SW_REQ message received: ")); Serial.println(Address);
+        Serial.println(F("Unsupported SW_REQ message received: ")); Serial.println(Address);
       }
     }
   }
