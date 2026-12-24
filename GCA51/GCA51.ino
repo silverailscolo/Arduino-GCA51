@@ -68,9 +68,7 @@
 #define SDA_2_PIN       9                      // The SDA_2 pin provides the Arduino with tag data from Reader 2
 #define LocoLED         4                      // LocoLED lights up when there is LocoNet communication
 #define LocoLED_wait  200                      // LocoLED is always on for 200 msec
-#define PulseTime     300                      // PulseTime for all the Pulse Outputs in msec. - TODO board config SV0 bit y
 #define WaitTime      500                      // Wait Time for all block Inputs in msec.
-#define FlashTime     250                      // Frequency of flasher - TODO board config SV0 bit x
 #define INFORMATPOWERON
 
 //#define ELEMENTCOUNT(x) (sizeof(x) / sizeof(int)) // (sizeof(x[0]) / sizeof(int)  // function for cnfg lookup
@@ -153,7 +151,7 @@ union SV_DATA                           // Union to access the data with the str
 SV_DATA svtable;                        // Union declaration svtable
 
 Set fixed; // Continuous output config codes, handle ct1/ct2 in value2
-Set occu; // Input/output occupancy config codes, handle odd/even bit in value2
+Set occu;  // Input/output occupancy config codes, handle odd/even bit in value2
 Set pulse; // Input/output occupancy config codes, contact1/2 bit in value2
 Set other;
 Set rfid;
@@ -433,12 +431,17 @@ void turnOn()
       if (bitRead(svtable.svt.pincfg[s_port].cnfg, 7))  // only set outputs
       {
         if (bitRead(svtable.svt.pincfg[s_port].cnfg, 4) == 1) { // blinking output
+          Serial.print(F("turnOn blinking port ")); Serial.println(s_port);
           output_state[s_port - 8] = 1;
-        } else if (bitRead(svtable.svt.pincfg[s_port].value2, 5)) { // contact2, state is inverse of contact1
+        } else if ((pulse.has(svtable.svt.pincfg[s_port].cnfg) && !bitRead(svtable.svt.pincfg[s_port].value2, 5)) ||
+        (fixed.has(svtable.svt.pincfg[s_port].cnfg) && !bitRead(svtable.svt.pincfg[s_port].value2, 5))) {
+          Serial.print(F("turnOn contact 2 for port")); Serial.println(s_port);
+          // contact2, state is inverse of contact1
           digitalWrite(pinMap[s_port - 8], LOW);
-        } else digitalWrite(pinMap[s_port - 8], HIGH);
-        Serial.print(F("Turned on port "));
-        Serial.println(s_port);
+        } else {
+          Serial.print(F("turnOn normal/contact 1 for port")); Serial.println(s_port);
+          digitalWrite(pinMap[s_port - 8], HIGH);
+        }
       }
       else {
         Serial.print(F("Can't set port "));
@@ -449,7 +452,7 @@ void turnOn()
       Serial.println(F("TurnOn error: Enter a port number from 8 to 15"));
     }
   }
-  else {
+  else { // onboard LED
     Serial.println(F("LED on"));
     digitalWrite(LocoLED, HIGH);
   }
@@ -468,15 +471,18 @@ void turnOff()
       if (bitRead(svtable.svt.pincfg[s_port].cnfg, 7))  // only set outputs
       {
         if (bitRead(svtable.svt.pincfg[s_port].cnfg, 4) == 1) { // blinking output
-          output_state[s_port - 8] = 0;
-        } else if (bitRead(svtable.svt.pincfg[s_port].value2, 5)) { // contact2, state is inverse of contact1
+          Serial.print(F("turnOff blinking port ")); Serial.println(s_port);
+        } else if ((pulse.has(svtable.svt.pincfg[s_port].cnfg) && !bitRead(svtable.svt.pincfg[s_port].value2, 5)) ||
+        (fixed.has(svtable.svt.pincfg[s_port].cnfg)&& !bitRead(svtable.svt.pincfg[s_port].value2, 5))) {
+          Serial.print(F("turnOff contact 2 for port")); Serial.println(s_port);
+          // contact2, state is inverse of contact1
           digitalWrite(pinMap[s_port - 8], HIGH);
-        } else digitalWrite(pinMap[s_port - 8], LOW);
-        output_state[s_port - 8] = 0;
-        Serial.print(F("Turned off port "));
-        Serial.println(s_port);
-      }
-      else {
+        } else {
+          Serial.print(F("turnOff normal/contact 1 for port")); Serial.println(s_port);
+          digitalWrite(pinMap[s_port - 8], LOW);
+        }
+        output_state[s_port - 8] = 0; // just be safe
+      } else {
         Serial.print(F("Can't set port "));
         Serial.print(s_port);
         Serial.print(F(" because it is an input."));
@@ -485,7 +491,7 @@ void turnOff()
       Serial.println(F("TurnOff error: Enter a port number from 8 to 15"));
     }
   }
-  else {
+  else { // onboard LED
     Serial.println(F("LED off"));
     digitalWrite (LocoLED, LOW);
   }
@@ -657,8 +663,9 @@ void portContact() // Set value2 bits 4-5, keep bits 0-3
     if (s_port_ct == 1 || s_port_ct == 2) { // validate
       uint16_t newValue2 = svtable.svt.pincfg[s_port].value2 & 0x0F; // keep address upper byte
 
-      if (pulse.has(svtable.svt.pincfg[s_port].cnfg) && s_port_ct == 1) { // ct2 bit 5 is off
-        newValue2 = newValue2 | 0x20;
+      if (pulse.has(svtable.svt.pincfg[s_port].cnfg)) {
+        if (s_port_ct == 1) newValue2 = newValue2 | 0x20; // ct2 bit 5 is off
+        else newValue2 = newValue2 | 0x20;
       } else if (fixed.has(svtable.svt.pincfg[s_port].cnfg)) { // all fixed ct1/ct2 output codes
         Serial.print(F("Cnfg in fixed codes. s_port_ct=")); Serial.print(s_port_ct);
         if (s_port_ct == 1) newValue2 = newValue2 | 0x10;
@@ -924,6 +931,7 @@ void setup()
   fixed.add(128); fixed.add(129); fixed.add(144); fixed.add(145); fixed.add(160); fixed.add(161); fixed.add(176); fixed.add(177);
   occu.add(27); occu.add(31); occu.add(39); occu.add(47); occu.add(91); occu.add(95); occu.add(103); occu.add(104); occu.add(192); occu.add(208);
   occu.add(136); occu.add(140);
+  pulse.add(136); pulse.add(140);
   other.add(0); other.add(7); other.add(15); other.add(23); other.add(55);
   rfid.add(27); rfid.add(31); // subset of occu
 
@@ -960,7 +968,7 @@ void setup()
     //    <variable CV="0" mask="XXXXXXXV" item="Port Refresh" default="0">
 
     blinkRate = (svtable.data[0] >> 4);  // actual blinkPeriod was matched to an HDL LocoIO
-    blinkDuration = 1000 - 60 * blinkRate; // use 50% of blinkPeriod. See also FlashTime const
+    blinkDuration = 1000 - 60 * blinkRate; // use 50% of blinkPeriod.
     startBlinkMillis = millis();
 #ifdef DEBUG
     Serial.print(F("Board blink rate: ")); Serial.print(blinkRate); Serial.print( ". blink period: "); Serial.print(blinkDuration * 2); Serial.println(F(" ms"));
@@ -1126,65 +1134,116 @@ void loop()
 
    ******************************* HANDLE INPUTS *****************************************
     handles: (delayed) block detectors, toggles/buttons direct/indirect
-    TODO switch point feedback contact1/contact 2, alternating code for push buttons (board config)
+    v154 added: switch point feedback contact1/contact2
+    TODO alternating code for push buttons (board config)
   */
-  for (n = 8; n < 16; n++)                                                                           // Check I/O ports 8 - 15. I/O ports 0 - 7 are used for the communication with the RFID equipment
-  { // (I/O ports 0 - 7 are used for the communication with the RFID equipment)
-    updateBlink(n);                                                                                  // override pin state for blinking outputs
+  for (n = 8; n < 16; n++)                                                                           // Check I/O ports 8 - 15
+  { // (I/O ports 0 - 7 are used for the communication with the RFID equipment and use interrupts)
+    updateBlink(n);                                                                                  // handles pin state for blinking outputs
 
     if ((IO_timing[n - 8] == 0) && (!bitRead(svtable.svt.pincfg[n].cnfg, 7)))                        // no WaitTime active && port is an input
     {
       if (IO_status[n - 8] == 1)                                                                     // IO_status contains the last known value.
         // At the ISR's this array is filled with new input information
-        // TODO Is this working for Active High too? No, must compare to last known, not == 1
       {
-        IO_timing[n - 8] = millis();                                                                 // input is active, start timer
-        LocoNet_communication(1);                                                        // turn on LocoLED
 
-        // Check if state changed - same as IO_status[n - 8] above?
+        // Check if state changed
         currentState = digitalRead(pinMap[n - 8]);
         if (currentState == bitRead(svtable.svt.pincfg[n].value2, 4))
         {
           continue;
         }
-        bitWrite(svtable.svt.pincfg[n].value2, 4, IO_status[n - 8]);                                 // Store state in input[n].value2 bit 4 because the next LocoNet.send (OPC_INPUT_REP.... function needs this information
+        bitWrite(svtable.svt.pincfg[n].value2, 4, IO_status[n - 8]);                                 // store state in input[n].value2 bit 4 because the next LocoNet.send (OPC_INPUT_REP.... function needs this information
 
-        if (bitRead(svtable.svt.pincfg[n].cnfg, 6)) // configuration "Active High" is On
-        {
-          if (currentState == 0) {  // sensor / key activated
-#ifdef DEBUG
-            Serial.print(" CHANGED, INFORM "); Serial.println(softwareAddress[n]);
-#endif
-            LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2);
-          } else {                // sensor / key released
-            if (bitRead(svtable.svt.pincfg[n].value2, 5)) {
-#ifdef DEBUG
-              Serial.print(" CHANGED, INFORM "); Serial.println(softwareAddress[n] - 1);
-#endif
-              LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 & 0xDF);
-            } else {
-#ifdef DEBUG
-              Serial.print(" CHANGED, INFORM "); Serial.println(softwareAddress[n] + 1);
-#endif
-              LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 | 0x20);
+        if (occu.has(svtable.svt.pincfg[n].cnfg)) { // block detectors, hall sensors & pushbuttons, both active LOW & HIGH
+
+          if (bitRead(svtable.svt.pincfg[n].cnfg, 5)) { // push button
+            if (bitRead(svtable.svt.pincfg[n].cnfg, 6)) // "Active High" bit set
+            {
+              if (currentState == 0) {  // button pressed is activated
+                #ifdef DEBUG
+                Serial.print(" CHANGED, INFORM(on) "); Serial.println(softwareAddress[n]);
+                #endif
+                LocoNet.send(OPC_SW_REQ, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2);  // Send the input[n] change to LocoNet
+              }
+            } else if (currentState == 1) {  // sensor/key is activated
+              #ifdef DEBUG
+              Serial.print(" CHANGED, INFORM(on) "); Serial.println(softwareAddress[n]);
+              #endif
+              LocoNet.send(OPC_SW_REQ, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2);  // Send the input[n] change to LocoNet
             }
           }
-        } else if (svtable.svt.pincfg[n].cnfg & 0x7) // pushbutton/toggle input (15 or 39 or 47) or turnout feedback 1/2 (23 or 55)
-        {
-          if (svtable.svt.pincfg[n].cnfg & 0x8) // direct: OPC_SW_REQ (0xB0)
+
+          else if (bitRead(svtable.svt.pincfg[n].cnfg, 6)) // block detectors and hall sensors, input "Active High" bit set
           {
+            if (currentState == 0) { // sensor is HIGH
+              if (!bitRead(svtable.svt.pincfg[n].cnfg, 2)) {
+                IO_timing[n - 8] = millis(); // input is active, start timer// Delayed
+              } else { 
+                #ifdef DEBUG
+                Serial.print(" CHANGED, INFORM(on) "); Serial.println(softwareAddress[n]);
+                #endif
+                LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2);
+              }
+            } else { // sensor was released
+              if (bitRead(svtable.svt.pincfg[n].value2, 5)) { // even bit set
+                #ifdef DEBUG
+                Serial.print(" CHANGED, INFORM(even) "); Serial.println(softwareAddress[n] - 1);
+                #endif
+                LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 & 0xDF); // drop val2 bit 6
+              } else { // odd address
+                #ifdef DEBUG
+                Serial.print(" CHANGED, INFORM(odd) "); Serial.println(softwareAddress[n] + 1);
+                #endif
+                LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 | 0x20); // set val2 bit 6
+              }
+            }
+
+          } else { // block detector input Active LOW (legacy default
+            if (currentState == 1) { // sensor is LOW
+              #ifdef DEBUG
+              Serial.print(" CHANGED, INFORM(on) "); Serial.println(softwareAddress[n]);
+              #endif
+              if (!bitRead(svtable.svt.pincfg[n].cnfg, 2)) {
+                IO_timing[n - 8] = millis(); // input is active, start timer// Delayed
+              } else { 
+                LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2);
+              }
+            } else { // sensor was released
+              if (bitRead(svtable.svt.pincfg[n].value2, 5)) { // even bit set
+                #ifdef DEBUG
+                Serial.print(" CHANGED, INFORM(even) "); Serial.println(softwareAddress[n] - 1);
+                #endif
+                LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 & 0xDF); // drop val2 bit 6
+              } else { // odd address
+                #ifdef DEBUG
+                Serial.print(" CHANGED, INFORM(odd) "); Serial.println(softwareAddress[n] + 1);
+                #endif
+                LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 | 0x20); // sey val2 bit 6
+              }
+            }
+          }
+          // end occu.has()
+          
+        } else if (svtable.svt.pincfg[n].cnfg & 0x8) // toggle switch (cnfg=7 or 15)
+        {
+          Serial.println("INPUT TOGGLE");
+          if (svtable.svt.pincfg[n].cnfg & 0x8)                                                       // bit 8: direct: OPC_SW_REQ (0xB0)
+          {
+            Serial.println("direct SW_REQ");
             LocoNet.send(OPC_SW_REQ, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2);     // Send the input[n] change to LocoNet
-          } else {                                                                                    // indirect: OPC_SW_REP (0xB1) 47
+          } else {                                                                                    // indirect: OPC_SW_REP (0xB1) cnfg=7
+            Serial.println("direct SW_REP");
             LocoNet.send(OPC_SW_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2);     // Send the input[n] change to LocoNet
           }
-        } else {  //if (svtable.svt.pincfg[n].cnfg & 0x1) // if block detector input active low (31 or 91) - default
-          LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2);    // Send the input[n] change to LocoNet
+
+        } else if (other.has(svtable.svt.pincfg[n].cnfg)) { // turnout feedback 1/2 (23 or 55)
+          // TODO // send OPC_SW_REP (0xB1)
+          Serial.println("turnout feedback not yet supported");
+        } else {
+          Serial.print("Unknown input config code: "); Serial.println(svtable.svt.pincfg[n].cnfg); Serial.print(" on pin "); Serial.println(n);
+          continue;
         }
-#ifdef DEBUG
-        if (bSerialOk) {
-          Serial.println(F("Sent out input as LN mess. "));
-        }
-#endif
       }
     }
 
@@ -1257,7 +1316,7 @@ void loop()
               SendPacketSensor[uiBufWrIdx].data[5] = mfrc522[uiRfidPort].uid.uidByte[1] & 0x7F;          // lowAddress. LocoNet bytes have only 7 bits;
               SendPacketSensor[uiBufWrIdx].data[6] = mfrc522[uiRfidPort].uid.uidByte[2] & 0x7F;          // highAddress. LocoNet bytes have only 7 bits;
             }
-            // no room for MSB but onlu make unique
+            // no room for MSB but only make unique
             SendPacketSensor[uiBufWrIdx].data[7] = 0xFF;                                                 // Reset the checksum data byte
             for (j = 0; j < 7; j++)
             {
@@ -1637,10 +1696,9 @@ void sendPeerPacket(uint8_t p0, uint8_t p1, uint8_t p2)
                 This function always sends two commands within 0.5 seconds.
                 In both commands the Address and Direction are the same, only Output switches from 1 to 0 within this 0.5 second
                 This behavior prevents the turnout coil becoming too hot.
-                In this function we only deal with steady state outputs, so we only use the variables Direction and Address
 
                 Adapted from GCA51 v150 LocoIO (n=8; n<16) and extra bits checked.
-                TODO add support for config Inverted, Nr 1/Nr 2 pairs?
+                v154 added support for config Inverted, contact1/contact2 pairs
 **********************************************************************************************************************/
 void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
 {
@@ -1668,19 +1726,20 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
       Serial.print(F("Output assigned to port "));
       Serial.print(n); Serial.print(F(" = pin ")); Serial.println(pinMap[n - 8]);
 #endif
-      // If Pulse (hardware reset = cnfg 136, 140) and Direction, only listen for ON message
-      if ((bitRead(svtable.svt.pincfg[n].cnfg, 3) == 1) && (bitRead(svtable.svt.pincfg[n].value2, 5) == Direction && Output))
+
+      // Pulse and Hardware reset (cnfg 140) and Direction, only listen for ON message
+      if ((svtable.svt.pincfg[n].cnfg == 140) && (bitRead(svtable.svt.pincfg[n].value2, 5) == Direction) && Output)
       {
-        if (bitRead(svtable.svt.pincfg[n].value2, 5)) digitalWrite(pinMap[n - 8], LOW);
-        else digitalWrite(pinMap[n - 8], HIGH);
-        delay(PulseTime);  // pulse delay is board configured: The length of the pulse is then between 1 and 2 * blink pulse length
-        if (bitRead(svtable.svt.pincfg[n].value2, 5)) digitalWrite(pinMap[n - 8], HIGH);
-        else digitalWrite(pinMap[n - 8], LOW);
+        if (bitRead(svtable.svt.pincfg[n].value2, 5)) digitalWrite(pinMap[n - 8], LOW); // ct2
+        else digitalWrite(pinMap[n - 8], HIGH); // ct1
+        delay(blinkDuration);  // pulse delay is board configured: The length of the pulse is between 1 and 2 * blink pulse length
+        if (bitRead(svtable.svt.pincfg[n].value2, 5)) digitalWrite(pinMap[n - 8], HIGH); // ct2
+        else digitalWrite(pinMap[n - 8], LOW); // ct1
       }
-      // If Continuous and Hardware reset and Direction
-      else if ((bitRead(svtable.svt.pincfg[n].cnfg, 3) == 0) &&
-               (bitRead(svtable.svt.pincfg[n].cnfg, 2) == 1 &&
-                bitRead(svtable.svt.pincfg[n].value2, 5) == Direction))
+
+      // Continuous reset and Direction (contact)
+      else if (fixed.has(svtable.svt.pincfg[n].cnfg) &&
+                bitRead(svtable.svt.pincfg[n].value2, 5) == Direction)
       {
 #ifdef DEBUG
         Serial.println(F("Hardware reset output reset"));
@@ -1690,67 +1749,44 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
             output_state[n - 8] = 0;
           } else {
             digitalWrite(pinMap[n - 8], HIGH); // turn off
-            Serial.println("A OP OFF");
+            Serial.println("A OP ON");
           }
         } else {
           if (bitRead(svtable.svt.pincfg[n].cnfg, 4) == 1) { // blinking output
             output_state[n - 8] = 1;
           } else {
             digitalWrite(pinMap[n - 8], LOW);
-            Serial.println("A NOP ON");
+            Serial.println("A NOP OFF");
           }
         }
       }
-      // If Continuous and Software reset, one Direction ON turns on and other Direction ON turns off
+
+      // Pulse and Software reset, one Direction ON turns on and other Direction ON turns off
       // OFF messages are not listened for
-      else if (bitRead(svtable.svt.pincfg[n].cnfg, 3) == 0 &&
-               bitRead(svtable.svt.pincfg[n].cnfg, 2) == 0 && Output)
+      else if (svtable.svt.pincfg[n].cnfg == 136 && Output)
       {
         if (!Direction) {
           if (bitRead(svtable.svt.pincfg[n].cnfg, 4) == 1) { // blinking output
             output_state[n - 8] = 0;
           } else {
-            digitalWrite(pinMap[n - 8], HIGH);
+            digitalWrite(pinMap[n - 8], LOW);
             Serial.println(F("B NDIR OFF"));
           }
         } else {
           if (bitRead(svtable.svt.pincfg[n].cnfg, 4) == 1) { // blinking output
             output_state[n - 8] = 1;
           } else {
-            digitalWrite(pinMap[n - 8], LOW);
+            digitalWrite(pinMap[n - 8], HIGH);
             Serial.println(F("B DIR ON"));
           }
         }
+      } else {
+        // occupancy block detection, see fixed?
+        Serial.print(F("Unsupported SW_REQ message received: ")); Serial.println(Address);
       }
     }
   }
 }
-
-/*********************************************************************************************************************
-  GCA51 v150 variant, simpler... Also note: [n - 8]
-**********************************************************************************************************************/
-//void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
-//{
-//  int n, i, temp_value1;
-//
-//   LocoNet_communication(1);                                                                         // turn on LocoLED
-//
-//  if (Direction > 0) Direction=1;  else Direction = 0;                                               // Direction must be changed to 0 or 1, not 0 or 32
-//
-//  for (n=8; n<16; n++)                                                                               // Check if Address is assigned on this board, configured as output and same Direction
-//  {
-//    if ((softwareAddress[n]  == Address) &&  (bitRead(svtable.svt.pincfg[n].cnfg,7) == 1))           // Address OK and setup as Output
-//        {
-//          #ifdef DEBUG
-//          Serial.print ("found port address: "); Serial.println(Address, DEC);
-//          #endif
-//          break;                                                                                     // found the hardware port
-//        }
-//  }
-//
-//    if (Direction) digitalWrite(pinMap[n - 8], HIGH);        // array softwareAddress[16] and pinMap[8] are working together. softwareAddress[16] contains the software addresses of all 16 ports
-//    else           digitalWrite(pinMap[n - 8], LOW);         // pinMap[8] has all the 16 hardware pin numbers
-//}
 
 /*********************************************************************************************************************
   Purpose:      Handle blink timer if output commanded state is ON. Turn output off if commanded state is OFF.
@@ -1772,32 +1808,36 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
   0d129 = 0b10000001
 **********************************************************************************************************************/
 void updateBlink(uint8_t portIdx) {
-  if ((bitRead(svtable.svt.pincfg[portIdx].cnfg, 7) == 1) && (bitRead(svtable.svt.pincfg[portIdx].cnfg, 4) == 1) && (output_state[portIdx - 8] == 1)) {
-    // only blink Flashing outputs, cnfg 144/145/192/208, and only if their current output_state is On
-    // TODO use bitRead(svtable.svt.pincfg[s_port].cnfg, 4) instead of blinkState[] ? bitWrite too?
-    // Serial.print(F("updateBlink val2 bit 5: ")); Serial.println(bitRead(svtable.svt.pincfg[portIdx].value2, 5)); // DEBUG
-    if (bitRead(svtable.svt.pincfg[portIdx].value2, 5)) { // contact2, state is inverse of contact1
-      if (((millis() - startBlinkMillis) % (2 * blinkDuration)) < blinkDuration) {
-        // write pin only once
-        if (blinkState[portIdx - 8] != 1) {
-          digitalWrite(pinMap[portIdx - 8], HIGH);
-          blinkState[portIdx - 8] = 1;
-        }
-      } else if (blinkState[portIdx - 8] != 0) {
-        digitalWrite(pinMap[portIdx - 8], LOW);
-        blinkState[portIdx - 8] = 0;
-      }
-    } else {
-      if (((millis() - startBlinkMillis) % (2 * blinkDuration)) < blinkDuration) {
-        // write pin only once
-        if (blinkState[portIdx - 8] != 1) {
+  if ((bitRead(svtable.svt.pincfg[portIdx].cnfg, 7) == 1) && (bitRead(svtable.svt.pincfg[portIdx].cnfg, 4) == 1)) {
+    if (output_state[portIdx - 8] == 1) {
+      // only blink Flashing outputs, cnfg 144/145/192/208, and only if their current output_state is On
+      if ((pulse.has(svtable.svt.pincfg[portIdx].cnfg) && !bitRead(svtable.svt.pincfg[portIdx].value2, 5)) ||
+      (fixed.has(svtable.svt.pincfg[portIdx].cnfg) && bitRead(svtable.svt.pincfg[portIdx].value2, 5))) {
+        // contact2, state is inverse of contact1
+        if (((millis() - startBlinkMillis) % (2 * blinkDuration)) < blinkDuration) {
+          // write pin only once
+          if (blinkState[portIdx - 8] != 1) {
+            digitalWrite(pinMap[portIdx - 8], HIGH);
+            blinkState[portIdx - 8] = 1;
+          }
+        } else if (blinkState[portIdx - 8] != 0) {
           digitalWrite(pinMap[portIdx - 8], LOW);
-          blinkState[portIdx - 8] = 1;
+          blinkState[portIdx - 8] = 0;
         }
-      } else if (blinkState[portIdx - 8] != 0) { // output commanded state if HIGH (off) so turn off pin
-        digitalWrite(pinMap[portIdx - 8], HIGH);
-        blinkState[portIdx - 8] = 0;
+      } else { // contact1 or normal
+        if (((millis() - startBlinkMillis) % (2 * blinkDuration)) < blinkDuration) {
+          // write pin only once
+          if (blinkState[portIdx - 8] != 1) {
+            digitalWrite(pinMap[portIdx - 8], LOW);
+            blinkState[portIdx - 8] = 1;
+          }
+        } else if (blinkState[portIdx - 8] != 0) { // output commanded state off, so turn off pin
+          digitalWrite(pinMap[portIdx - 8], HIGH);
+          blinkState[portIdx - 8] = 0;
+        }
       }
+    } else { // turn off
+      digitalWrite(pinMap[portIdx - 8], LOW); // HIGH if your LEDs are connected to 5V
     }
   }
 }
