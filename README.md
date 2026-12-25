@@ -7,6 +7,11 @@
 **GCA51** is a sketch to attach two RC522 RFID readers to an Arduino Nano based LocoIO module.
 Earlier version were successfully used in RocRail and JMRI.
 
+Version 1.54 includes:
+- fix for output pin lookup
+- do not assume unique address per port (turnout)
+- minor fix to the codes array in setup
+
 Version 1.53 includes:
 - the updated rfid2ln library
 - flexible use of 0 to 2 RC522 readers
