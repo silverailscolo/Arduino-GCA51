@@ -1780,8 +1780,57 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
           }
         }
       } else {
-        // occupancy block detection, see fixed?
+        // occupancy block detection outputs are handled by notifySensor()
         Serial.println(F("Unsupported SW_REQ message received: ")); Serial.println(Address);
+      }
+    }
+  }
+}
+
+/*********************************************************************************************************************
+* Function    : void notifySensor( uint16_t Address, uint8_t State )
+* Description : This call-back function is called from LocoNet.processSwitchSensorMessage for all Sensor messages
+*               In the LocoNet.processSwitchSensorMessage is a pointer to this function
+*               The pointer is actually the name of this function
+**********************************************************************************************************************/
+void notifySensor( uint16_t Address, [[maybe_unused]] uint8_t State )
+{
+  int n;
+
+  LocoNet_communication(1); // turn on LocoLED
+
+  #ifdef DEBUG
+  Serial.print(F("NotifySensor: "));
+  Serial.print(Address, DEC);
+  Serial.print(F(" - "));
+  Serial.println( State ? "Active" : "Inactive" );
+  #endif
+  // Check if Address is assigned on this board, configured as output and same Direction
+  for (n = 8; n < 16; n++)
+  {
+    if ((softwareAddress[n] == Address) && (bitRead(svtable.svt.pincfg[n].cnfg, 7))) // Set up as an Output
+    {
+#ifdef DEBUG
+      Serial.print(F("Sensor output assigned to port "));
+      Serial.print(n); Serial.print(F(" = pin ")); Serial.println(pinMap[n - 8]);
+#endif
+      // Set output pin
+      if (svtable.svt.pincfg[n].cnfg == 192 || svtable.svt.pincfg[n].cnfg == 208) {
+        if (bitRead(svtable.svt.pincfg[n].value2, 5) == State) {
+          if (bitRead(svtable.svt.pincfg[n].cnfg, 4) == 1) { // blinking output
+            output_state[n - 8] = 1;
+          } else {
+            digitalWrite(pinMap[n - 8], HIGH);
+            Serial.println(F("SEN ON"));
+          }
+        } else {
+          if (bitRead(svtable.svt.pincfg[n].cnfg, 4) == 1) { // blinking output
+            output_state[n - 8] = 0;
+          } else {
+            digitalWrite(pinMap[n - 8], LOW);
+            Serial.println(F("SEN OFF"));
+          }
+        }
       }
     }
   }
