@@ -140,7 +140,7 @@ struct SV_TABLE
   uint8_t board_cnfg;
   uint8_t addr_low;
   uint8_t addr_high;
-  PIN_CFG pincfg[16];                   // pincfg[16] has all the hardware/software settings of the 8 I/O ports: cnfg, value1, value2
+  PIN_CFG pincfg[16];                   // pincfg[16] has all the hardware/software settings of the 2+8 I/O ports: cnfg, value1, value2
 };
 
 union SV_DATA                           // Union to access the data with the struct or by index
@@ -189,6 +189,8 @@ Set rfid;
 //  {208, "ocx"},         // [h] block occ. flashing
 //};
 
+//
+byte portActiveHigh = 0b00000000;      // default is ActiveLow legacy
 // Timers for each input that is configured as "delayed"
 // inputs defined as "delayed" will keep the signal high at least 2 seconds (why 2s? LocoIO docs says: 1-2*blinkDuration)
 unsigned long inpTimer[16];            // block delay per cnfg port
@@ -352,22 +354,24 @@ void InitialiseInterrupt()
 
 ISR(INT0_vect)              // ISR(INT0_vect) only reacts on a descending edge at the input
 {
-  IO_status[6] = 1;
+  IO_status[6] = 1;         // IO port 14
 }       //Serial.println(F("D2"));}
 
 ISR(INT1_vect)              // ISR(INT1_vect) only reacts on a descending edge at the input
 {
-  IO_status[7] = 1;
+  IO_status[7] = 1;         // IO port 15
 }       //Serial.println(F("D3"));}
 
-ISR(PCINT1_vect)            // Interrupt service routine. Every single PCINT8..14 (=ADC0..5) change will generate an interrupt: but this will always be the same interrupt routine
+ISR(PCINT1_vect)            // Interrupt service routine.
+// Every single PCINT8..14 (=ADC0..5) change will generate an interrupt: but this will always be the same interrupt routine
 {
-  if (digitalRead(A0) == 0)  IO_status[0] = 1;  //Serial.println(F("A0"));
-  if (digitalRead(A1) == 0)  IO_status[1] = 1;  //Serial.println(F("A1"));
-  if (digitalRead(A2) == 0)  IO_status[2] = 1;  //Serial.println(F("A2");
-  if (digitalRead(A3) == 0)  IO_status[3] = 1;  //Serial.println(F("A3"));
-  if (digitalRead(A4) == 0)  IO_status[4] = 1;  //Serial.println(F("A4"));
-  if (digitalRead(A5) == 0)  IO_status[5] = 1;  //Serial.println(F("A5"));
+  // checks for Active HIGH/LOW
+  if (digitalRead(A0) == bitRead(portActiveHigh, 0)) IO_status[0] = 1;  //Serial.println(F("A0"));
+  if (digitalRead(A1) == bitRead(portActiveHigh, 1)) IO_status[1] = 1;  //Serial.println(F("A1"));
+  if (digitalRead(A2) == bitRead(portActiveHigh, 2)) IO_status[2] = 1;  //Serial.println(F("A2");
+  if (digitalRead(A3) == bitRead(portActiveHigh, 3)) IO_status[3] = 1;  //Serial.println(F("A3"));
+  if (digitalRead(A4) == bitRead(portActiveHigh, 4)) IO_status[4] = 1;  //Serial.println(F("A4"));
+  if (digitalRead(A5) == bitRead(portActiveHigh, 5)) IO_status[5] = 1;  //Serial.println(F("A5"));
 }
 
 /***************************************************************************************************************************
@@ -581,7 +585,13 @@ void portFunction()
     s_port_func = atol(arg);  // convert char string to int
     // validate
     if (isValidConfig(s_port_func)) {
-      // set special cnfg dependant bits
+      if (s_port > 13 && !bitRead(s_port_func, 7) && bitRead(s_port_func, 6)) {
+        Serial.print(F("Active High not available on GCA51 port 14-15: "));
+        Serial.println(s_port_func);
+        return;
+      }
+    
+      // set special cnfg-dependent bits
       // occu odd/even bits 4+5
       uint16_t newValue2 = svtable.svt.pincfg[s_port].value2 & 0x0F; // keep port address hi bits
       if (occu.has(s_port_func)) {
@@ -998,9 +1008,12 @@ void setup()
         } else {                                         // else the output is LOW at startup
           digitalWrite(pinMap[n - 8], LOW);
         }
-      } else {                                           // if cnfg bit 7 is 0, pin is an Input
+      } else { // check cnfg                             // if cnfg bit 7 is 0, pin is an Input
+        if (bitRead(svtable.svt.pincfg[n].cnfg, 6)) {    // if cnfg bit 6 is 1, pin is Active High
+          bitWrite(portActiveHigh, (n - 8), 1);           // default is Active Low
+        }
         pinMode(pinMap[n - 8], INPUT_PULLUP);
-        bitWrite(svtable.svt.pincfg[n].value2, 4, 1);    // block detector, no pulse contact
+        bitWrite(svtable.svt.pincfg[n].value2, 4, 1);    // starting input state HIGH, independent from Active High/Low
       }
       inpTimer[n] = 0; // timer initialization
 
@@ -1153,6 +1166,7 @@ void loop()
         {
           continue;
         }
+        // TODO check for active LOW or HIGH, move to respecive block below...
         bitWrite(svtable.svt.pincfg[n].value2, 4, IO_status[n - 8]);                                 // store state in input[n].value2 bit 4 because the next LocoNet.send (OPC_INPUT_REP.... function needs this information
 
         if (occu.has(svtable.svt.pincfg[n].cnfg)) { // block detectors, hall sensors & pushbuttons, Active LOW or HIGH
@@ -1160,15 +1174,15 @@ void loop()
           if (bitRead(svtable.svt.pincfg[n].cnfg, 5) && !bitRead(svtable.svt.pincfg[n].cnfg, 4)) { // push buttons
             if (bitRead(svtable.svt.pincfg[n].cnfg, 6)) // "Active High" bit set
             {
-              if (currentState == 0) {  // button released 
+              if (currentState == 0) {  // button released
 #ifdef DEBUG
                 Serial.print(" CHANGED, INFORM(off) "); Serial.println(softwareAddress[n]);
 #endif
                 LocoNet.send(OPC_SW_REQ, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2);  // Send the input[n] change to LocoNet
               } else if (currentState == 1) {  // button pressed
-  #ifdef DEBUG
+#ifdef DEBUG
                 Serial.print(" CHANGED, INFORM(on) "); Serial.println(softwareAddress[n]);
-  #endif
+#endif
                 LocoNet.send(OPC_SW_REQ, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2);  // Send the input[n] change to LocoNet
               } else {
                 Serial.println("UNEXPECTED state for Input Pushbutton");
@@ -1178,26 +1192,9 @@ void loop()
 
           else if (bitRead(svtable.svt.pincfg[n].cnfg, 6)) // block detectors and hall sensors, input "Active High" bit set
           {
-            if (currentState == 0) { // sensor is HIGH
+            if (currentState == 1) { // sensor is HIGH
               if (!bitRead(svtable.svt.pincfg[n].cnfg, 2)) {
                 IO_timing[n - 8] = millis(); // input is active, start timer // Delayed
-              } else {
-                if (bitRead(svtable.svt.pincfg[n].value2, 5)) { // even bit set
-#ifdef DEBUG
-                Serial.print(" HI CHANGED, INFORM(even) "); Serial.println(softwareAddress[n]);
-#endif
-                LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 & 0xDF); // drop val2 bit 6
-                } else { // odd address
-#ifdef DEBUG
-                  Serial.print(" HI CHANGED, INFORM(odd) "); Serial.println(softwareAddress[n]);
-#endif
-                  LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 | 0x20); // set val2 bit 6
-                }
-              }
-              
-            } else { // sensor was released
-              if (!bitRead(svtable.svt.pincfg[n].cnfg, 2)) {
-                IO_timing[n - 8] = millis(); // input is active, start timer// Delayed
               } else {
                 if (bitRead(svtable.svt.pincfg[n].value2, 5)) { // even bit set
 #ifdef DEBUG
@@ -1211,24 +1208,38 @@ void loop()
                   LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 | 0x20); // set val2 bit 6
                 }
               }
+
+            } else { // sensor was released
+              if (!bitRead(svtable.svt.pincfg[n].cnfg, 2)) {
+                IO_timing[n - 8] = millis(); // input is active, start timer// Delayed
+              } else {
+                if (bitRead(svtable.svt.pincfg[n].value2, 5)) { // even bit set
+#ifdef DEBUG
+                  Serial.print(" HI CHANGED, REL(even) "); Serial.println(softwareAddress[n]);
+#endif
+                  LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 & 0xDF); // drop val2 bit 6
+                } else { // odd address
+#ifdef DEBUG
+                  Serial.print(" HI CHANGED, REL(odd) "); Serial.println(softwareAddress[n]);
+#endif
+                  LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 | 0x20); // set val2 bit 6
+                }
+              }
             }
 
           } else { // block detectors and hall sensors, input Active LOW (legacy default)
-            if (currentState == 1) { // sensor is LOW
-#ifdef DEBUG
-              Serial.print(" LO CHANGED, INFORM(on) "); Serial.println(softwareAddress[n]);
-#endif
+            if (currentState == 0) { // sensor is LOW
               if (!bitRead(svtable.svt.pincfg[n].cnfg, 2)) {
                 IO_timing[n - 8] = millis(); // input is active, start timer // Delayed
               } else {
                 if (bitRead(svtable.svt.pincfg[n].value2, 5)) { // even bit set
 #ifdef DEBUG
-                Serial.print(" HI CHANGED, INFORM(even) "); Serial.println(softwareAddress[n]);
+                  Serial.print(" LO CHANGED, INFORM(even) "); Serial.println(softwareAddress[n]);
 #endif
-                LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 & 0xDF); // drop val2 bit 6
+                  LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 & 0xDF); // drop val2 bit 6
                 } else { // odd address
 #ifdef DEBUG
-                  Serial.print(" HI CHANGED, INFORM(odd) "); Serial.println(softwareAddress[n]);
+                  Serial.print(" LO CHANGED, INFORM(odd) "); Serial.println(softwareAddress[n]);
 #endif
                   LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 | 0x20); // set val2 bit 6
                 }
@@ -1237,12 +1248,12 @@ void loop()
             } else { // sensor was released
               if (bitRead(svtable.svt.pincfg[n].value2, 5)) { // even bit set
 #ifdef DEBUG
-                Serial.print(" LO CHANGED, INFORM(even) "); Serial.println(softwareAddress[n]);
+                Serial.print(" LO CHANGED, REL(even) "); Serial.println(softwareAddress[n]);
 #endif
                 LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 & 0xDF); // drop val2 bit 6
               } else { // odd address
 #ifdef DEBUG
-                Serial.print(" LO CHANGED, INFORM(odd) "); Serial.println(softwareAddress[n]);
+                Serial.print(" LO CHANGED, REL(odd) "); Serial.println(softwareAddress[n]);
 #endif
                 LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 | 0x20); // set val2 bit 6
               }
@@ -1813,10 +1824,10 @@ void notifySwitchRequest( uint16_t Address, uint8_t Output, uint8_t Direction )
 }
 
 /*********************************************************************************************************************
-* Function    : void notifySensor( uint16_t Address, uint8_t State )
-* Description : This call-back function is called from LocoNet.processSwitchSensorMessage for all Sensor messages
-*               In the LocoNet.processSwitchSensorMessage is a pointer to this function
-*               The pointer is actually the name of this function
+  Function    : void notifySensor( uint16_t Address, uint8_t State )
+  Description : This call-back function is called from LocoNet.processSwitchSensorMessage for all Sensor messages
+                In the LocoNet.processSwitchSensorMessage is a pointer to this function
+                The pointer is actually the name of this function
 **********************************************************************************************************************/
 void notifySensor( uint16_t Address, [[maybe_unused]] uint8_t State )
 {
@@ -1824,12 +1835,12 @@ void notifySensor( uint16_t Address, [[maybe_unused]] uint8_t State )
 
   LocoNet_communication(1); // turn on LocoLED
 
-  #ifdef DEBUG
+#ifdef DEBUG
   Serial.print(F("NotifySensor: "));
   Serial.print(Address, DEC);
   Serial.print(F(" - "));
   Serial.println( State ? "Active" : "Inactive" );
-  #endif
+#endif
   // Check if Address is assigned on this board, configured as output and same Direction
   for (n = 8; n < 16; n++)
   {
