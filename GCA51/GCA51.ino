@@ -1155,22 +1155,24 @@ void loop()
         }
         bitWrite(svtable.svt.pincfg[n].value2, 4, IO_status[n - 8]);                                 // store state in input[n].value2 bit 4 because the next LocoNet.send (OPC_INPUT_REP.... function needs this information
 
-        if (occu.has(svtable.svt.pincfg[n].cnfg)) { // block detectors, hall sensors & pushbuttons, both active LOW & HIGH
+        if (occu.has(svtable.svt.pincfg[n].cnfg)) { // block detectors, hall sensors & pushbuttons, Active LOW or HIGH
 
-          if (bitRead(svtable.svt.pincfg[n].cnfg, 5)) { // push button
+          if (bitRead(svtable.svt.pincfg[n].cnfg, 5) && !bitRead(svtable.svt.pincfg[n].cnfg, 4)) { // push buttons
             if (bitRead(svtable.svt.pincfg[n].cnfg, 6)) // "Active High" bit set
             {
-              if (currentState == 0) {  // button pressed is activated
+              if (currentState == 0) {  // button released 
 #ifdef DEBUG
-                Serial.print(" CHANGED, INFORM(on) "); Serial.println(softwareAddress[n]);
+                Serial.print(" CHANGED, INFORM(off) "); Serial.println(softwareAddress[n]);
 #endif
                 LocoNet.send(OPC_SW_REQ, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2);  // Send the input[n] change to LocoNet
+              } else if (currentState == 1) {  // button pressed
+  #ifdef DEBUG
+                Serial.print(" CHANGED, INFORM(on) "); Serial.println(softwareAddress[n]);
+  #endif
+                LocoNet.send(OPC_SW_REQ, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2);  // Send the input[n] change to LocoNet
+              } else {
+                Serial.println("UNEXPECTED state for Input Pushbutton");
               }
-            } else if (currentState == 1) {  // sensor/key is activated
-#ifdef DEBUG
-              Serial.print(" CHANGED, INFORM(on) "); Serial.println(softwareAddress[n]);
-#endif
-              LocoNet.send(OPC_SW_REQ, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2);  // Send the input[n] change to LocoNet
             }
           }
 
@@ -1178,48 +1180,71 @@ void loop()
           {
             if (currentState == 0) { // sensor is HIGH
               if (!bitRead(svtable.svt.pincfg[n].cnfg, 2)) {
-                IO_timing[n - 8] = millis(); // input is active, start timer// Delayed
+                IO_timing[n - 8] = millis(); // input is active, start timer // Delayed
               } else {
+                if (bitRead(svtable.svt.pincfg[n].value2, 5)) { // even bit set
 #ifdef DEBUG
-                Serial.print(" CHANGED, INFORM(on) "); Serial.println(softwareAddress[n]);
-#endif
-                LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2);
-              }
-            } else { // sensor was released
-              if (bitRead(svtable.svt.pincfg[n].value2, 5)) { // even bit set
-#ifdef DEBUG
-                Serial.print(" CHANGED, INFORM(even) "); Serial.println(softwareAddress[n] - 1);
+                Serial.print(" HI CHANGED, INFORM(even) "); Serial.println(softwareAddress[n]);
 #endif
                 LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 & 0xDF); // drop val2 bit 6
-              } else { // odd address
+                } else { // odd address
 #ifdef DEBUG
-                Serial.print(" CHANGED, INFORM(odd) "); Serial.println(softwareAddress[n] + 1);
+                  Serial.print(" HI CHANGED, INFORM(odd) "); Serial.println(softwareAddress[n]);
 #endif
-                LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 | 0x20); // set val2 bit 6
+                  LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 | 0x20); // set val2 bit 6
+                }
               }
-            }
-
-          } else { // block detector input Active LOW (legacy default
-            if (currentState == 1) { // sensor is LOW
-#ifdef DEBUG
-              Serial.print(" CHANGED, INFORM(on) "); Serial.println(softwareAddress[n]);
-#endif
+              
+            } else { // sensor was released
               if (!bitRead(svtable.svt.pincfg[n].cnfg, 2)) {
                 IO_timing[n - 8] = millis(); // input is active, start timer// Delayed
               } else {
-                LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2);
+                if (bitRead(svtable.svt.pincfg[n].value2, 5)) { // even bit set
+#ifdef DEBUG
+                  Serial.print(" HI CHANGED, INFORM(even) "); Serial.println(softwareAddress[n]);
+#endif
+                  LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 & 0xDF); // drop val2 bit 6
+                } else { // odd address
+#ifdef DEBUG
+                  Serial.print(" HI CHANGED, INFORM(odd) "); Serial.println(softwareAddress[n]);
+#endif
+                  LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 | 0x20); // set val2 bit 6
+                }
               }
+            }
+
+          } else { // block detectors and hall sensors, input Active LOW (legacy default)
+            if (currentState == 1) { // sensor is LOW
+#ifdef DEBUG
+              Serial.print(" LO CHANGED, INFORM(on) "); Serial.println(softwareAddress[n]);
+#endif
+              if (!bitRead(svtable.svt.pincfg[n].cnfg, 2)) {
+                IO_timing[n - 8] = millis(); // input is active, start timer // Delayed
+              } else {
+                if (bitRead(svtable.svt.pincfg[n].value2, 5)) { // even bit set
+#ifdef DEBUG
+                Serial.print(" HI CHANGED, INFORM(even) "); Serial.println(softwareAddress[n]);
+#endif
+                LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 & 0xDF); // drop val2 bit 6
+                } else { // odd address
+#ifdef DEBUG
+                  Serial.print(" HI CHANGED, INFORM(odd) "); Serial.println(softwareAddress[n]);
+#endif
+                  LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 | 0x20); // set val2 bit 6
+                }
+              }
+
             } else { // sensor was released
               if (bitRead(svtable.svt.pincfg[n].value2, 5)) { // even bit set
 #ifdef DEBUG
-                Serial.print(" CHANGED, INFORM(even) "); Serial.println(softwareAddress[n] - 1);
+                Serial.print(" LO CHANGED, INFORM(even) "); Serial.println(softwareAddress[n]);
 #endif
                 LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 & 0xDF); // drop val2 bit 6
               } else { // odd address
 #ifdef DEBUG
-                Serial.print(" CHANGED, INFORM(odd) "); Serial.println(softwareAddress[n] + 1);
+                Serial.print(" LO CHANGED, INFORM(odd) "); Serial.println(softwareAddress[n]);
 #endif
-                LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 | 0x20); // sey val2 bit 6
+                LocoNet.send(OPC_INPUT_REP, svtable.svt.pincfg[n].value1, svtable.svt.pincfg[n].value2 | 0x20); // set val2 bit 6
               }
             }
           }
