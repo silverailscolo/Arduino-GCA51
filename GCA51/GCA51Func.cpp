@@ -73,22 +73,6 @@ void notifyPower( [[maybe_unused]] uint8_t State )
 }
 
 /*********************************************************************************************************************
-* Function    : void notifySensor( uint16_t Address, uint8_t State )
-* Description : This call-back function is called from LocoNet.processSwitchSensorMessage for all Sensor messages
-*               In the LocoNet.processSwitchSensorMessage is a pointer to this function
-*               The pointer is actually the name of this function
-**********************************************************************************************************************/
-void notifySensor( [[maybe_unused]] uint16_t Address, [[maybe_unused]] uint8_t State )
-{
-  #ifdef DEBUG
-  Serial.print(F("Sensor: "));
-  Serial.print(Address, DEC);
-  Serial.print(F(" - "));
-  Serial.println( State ? "Active" : "Inactive" );
-  #endif
-}
-
-/*********************************************************************************************************************
 * Function    : void notifySwitchReport( uint16_t Address, uint8_t Output, uint8_t Direction )
 * Description : This call-back function is called from LocoNet.processSwitchSensorMessage for all Sensor messages
 *               In the LocoNet.processSwitchSensorMessage is a pointer to this function

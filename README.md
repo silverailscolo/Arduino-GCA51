@@ -7,6 +7,11 @@
 **GCA51** is a sketch to attach two RC522 RFID readers to an Arduino Nano based LocoIO module.
 Earlier version were successfully used in RocRail and JMRI.
 
+Version 1.54 includes:
+- fix for output pin lookup
+- do not assume unique address per port (turnout)
+- minor fix to the codes array in setup
+
 Version 1.53 includes:
 - the updated rfid2ln library
 - flexible use of 0 to 2 RC522 readers
@@ -33,6 +38,7 @@ Follow the Arduino IDE guidelines.
 
 - Install the RFID reader library "MFRC522" from the Arduino IDE > Tools > Library manager.
 - Install the "SerialCommand_Advanced" library by argandas from the Arduino IDE > Tools > Library manager.
+- Install the "SET" library by RobTillaart from the Arduino IDE > Tools > Library manager.
 
 - Download the mrrwa [LocoNet library](https://github.com/mrrwa/LocoNet/blob/master/LocoNet.h) as a .ZIP and install it in the IDE using the Sketch > Include Library > Add .ZIP Library... menu.
 
